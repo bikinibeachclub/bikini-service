@@ -339,10 +339,21 @@ function billingHTML(o,n){
  }
  return h+'</section>';
 }
-function promptBillingAmount(label,initial){
- const raw=prompt(label,initial);if(raw===null)return null;
- const v=raw.trim().replace(',','.');if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(v)){alert(t('Monto inválido. Usa hasta dos decimales.','Invalid amount. Use up to two decimal places.'));return null;}
+function parseBillingInput(raw){
+ if(typeof raw!=='string')return null;
+ let v=raw.normalize('NFKC').trim().replace(/^[\s]*(?:USD\s*|US\$\s*|\$\s*)/i,'');
+ v=v.replace(/[\u0660-\u0669]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[\u066b,]/g,'.');
+ if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(v))return null;
  return billingCents(v);
+}
+function promptBillingAmount(label,initial){
+ let value=initial;
+ for(;;){
+  const raw=prompt(label,value);if(raw===null)return null;
+  const cents=parseBillingInput(raw);if(cents!==null)return cents;
+  alert(t('Monto no reconocido. Escribe un número como 17.07. Puedes cancelar sin guardar.','Amount not recognized. Enter a number such as 17.07. You can cancel without saving.'));
+  value=raw;
+ }
 }
 function buildBillingAdjustment(o,act){
  if(!billingEditable(o))return null;
@@ -362,7 +373,7 @@ function buildBillingAdjustment(o,act){
  if(tip>99999999||service>b.standard){alert(t('Monto inválido','Invalid amount'));return null;}
  const total=b.subtotal+b.tax+service+tip;let invu=null;
  if(o.invu_entered){
- invu=promptBillingAmount(t('Actualiza INVU y escribe su nuevo total (USD), incluyendo servicio y propina.','Update INVU and enter its revised total (USD), including service and tip.'),'');if(invu===null)return null;
+ invu=promptBillingAmount(trainingOrder(o)?t('PRUEBA: confirma el total INVU simulado (USD). No cambies el POS real.','TRAINING: confirm the simulated INVU total (USD). Do not change the real POS.'):t('Actualiza INVU y confirma su nuevo total (USD), incluyendo servicio y propina.','Update INVU and confirm its revised total (USD), including service and tip.'),(total/100).toFixed(2));if(invu===null)return null;
  if(invu!==total){alert(t('El total INVU debe coincidir: ','INVU total must match: ')+money(total/100));return null;}
  }
  if(!confirm((trainingOrder(o)?t('PRUEBA · NO COBRAR. ','TEST · DO NOT CHARGE. '):t('Confirma la solicitud voluntaria del cliente. ','Confirm the customer voluntarily requested this. '))+'\n'+t('Servicio: ','Service: ')+money(service/100)+'\n'+t('Propina adicional: ','Additional tip: ')+money(tip/100)+'\n'+t('Total anterior: ','Previous total: ')+money(b.total/100)+'\n'+t('Nuevo total: ','New total: ')+money(total/100)))return null;
