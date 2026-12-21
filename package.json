@@ -1,0 +1,18 @@
+{
+  "name": "bikini-service",
+  "version": "1.0.0",
+  "description": "BIKINI SERVICE management workspace regression checks",
+  "main": "index.js",
+  "scripts": {
+    "test": "node management-workspace.test.cjs && node management-orders.test.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "jsdom": "26.1.0"
+  },
+  "private": true
+}
