@@ -1,3 +1,4 @@
+function bookingTitle(value,admissions){return Number.isInteger(admissions)?String(value||'').replace(/\s*(?:\+|with|con)?\s*(\d+)\s+(?:entradas?|admissions?|tickets?|entries)(?:\s+incluid[ao]s?|\s+included)?/gi,(part,count)=>Number(count)===admissions?part:'').trim():value;}
 function bookingIncludes(value,admissions){if(admissions==null)return value||'';return String(value||'').split(/\r?\n/).filter(line=>!/^\d+\s+(?:entradas?|admissions?|tickets?|entries)(?:\s+incluid[ao]s?|\s+included)?[.!]?$/i.test(line.trim())&&!(admissions===0&&/^(?:(?:entrada|ingreso)(?:\s+vip)?|vip\s+(?:entry|admission))[.!]?$/i.test(line.trim()))).join('\n');}
 function bindCustomerBookings(){document.querySelectorAll('[data-booking-open]').forEach(b=>b.onclick=()=>openCustomerBooking());}
 async function openCustomerBooking(recoverId=''){
@@ -22,7 +23,7 @@ async function openCustomerBooking(recoverId=''){
   const value=await r.json();if(!r.ok)throw Object.assign(Error(value.error||'Unable to confirm booking'),{status:r.status,pending:value.pending});return value;
  }
  async function task(fn){if(working)return;working=true;d.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);notice(t('Consultando…','Checking…'));try{await fn();}catch(err){if(d.isConnected)notice(err.message||String(err),true);}finally{working=false;if(d.isConnected)d.querySelectorAll('button,input,select').forEach(x=>x.disabled=x.hasAttribute('data-always-disabled'));}}
- const label=o=>en?o.title_en||o.title_es:o.title_es||o.title_en,copy=(o,key)=>{const value=en?o[key+'_en']||o[key+'_es']:o[key+'_es']||o[key+'_en'];return key==='includes'?bookingIncludes(value,o.admissions):value;};
+ const label=o=>bookingTitle(en?o.title_en||o.title_es:o.title_es||o.title_en,o.admissions),copy=(o,key)=>{const value=en?o[key+'_en']||o[key+'_es']:o[key+'_es']||o[key+'_en'];return key==='includes'?bookingIncludes(value,o.admissions):value;};
  const admissionText=count=>count===0?txt('Solo cama · entrada no incluida. Day Pass por separado.','Bed only · admission not included. Day Pass sold separately.'):e(count)+' '+txt('entradas incluidas','admissions included');
  async function loadCatalog(){const run=++generation;const c=await api('catalog'+(visitDate?'?date='+encodeURIComponent(visitDate):''));if(run!==generation||!d.isConnected)return;if(c.sales_enabled!==false||c.payments_connected!==false)throw Error('Unexpected sales state');catalog=c;visitDate=visitDate||c.today;selection=selection||c.packages?.[0]?.selection||'day_pass';render();}
  async function loadHistory(){if(canTest()){const r=await api('test',null,true);history=Array.isArray(r.bookings)?r.bookings:[];}}
