@@ -55,3 +55,11 @@ The issuer validates active owner/manager access on the server via the existing 
 Validation: existing six management/pricing/map/UI suites, the entry app's eight existing regression suites plus the new Day Pass route suite, TypeScript checking, ZXing QR decoding, and browser layout checks of the test workspace and rendered ticket. Physical phone-camera/printed-ticket scans and real payment sandbox tests are still required before launch. The browser layout fixtures were local only and removed before publication.
 
 **Sales remain OFF.** The current flow is for management test tickets. Customer checkout, payment-provider confirmation, email delivery, capacity inventory and refunds are not connected in this stage. No test turns public sales on.
+
+## Preprinted bracelet linking
+
+First entry now uses two guided scans: Day Pass → place and scan an unused registered preprinted bracelet. The app links them and confirms one admission automatically. After that, the bracelet is used for verification, exit and re-entry; the redeemed Day Pass cannot perform those actions or collect another bracelet. There is no QR printing at the cashier and no manual code matching.
+
+Cashiers/management can link; security and food roles cannot. Test links are isolated within the dated TEST event and leave real preprinted stock records unchanged. Duplicate ticket/bracelet assignments, simultaneous cashiers, rollback, session/role changes, Panama midnight and capacity are checked server-side. Cancel before the bracelet scan to leave the ticket unused.
+
+To test: issue a fresh dated test Day Pass, select its TEST event in the entry scanner, scan the Day Pass followed by an unused registered preprinted bracelet, wait for green, then use the bracelet for exit/re-entry. A used Day Pass should show redeemed. Ticket sales and public food ordering stay OFF.
