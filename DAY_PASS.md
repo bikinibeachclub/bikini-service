@@ -27,7 +27,7 @@ Before enabling sales:
 2. Add inventory, atomic capacity holds and expiry before starting hosted payment checkout.
 3. Connect the approved BAC/Yappy merchant integration using its actual documentation and server-held credentials. Keep Clau's merchant integration separate.
 4. Verify provider confirmations server-side, including order reference, captured/settled state, amount and USD currency; deduplicate payment events. A browser success URL never marks an order paid.
-5. Add an authenticated, idempotent server-to-server admission issuance/import contract in the existing entry app. Issue one admission per guest only after confirmed payment; never invent a QR format or call cashier/security scan routes to create tickets.
+5. Connect verified payment confirmations to a production issuer in the entry app. The tested management-only, idempotent test issuer already creates one dated native scanner credential per guest. Production issuance still requires payment verification, capacity reservation and revocation on refunds. Do not let browser fields or return URLs assert payment.
 6. Bind the admission to its visit date and existing exit/re-entry rules, deliver customer tickets, and reconcile cancellations/refunds with revocation.
 7. Complete payment sandbox, retry, duplicate notification, stock-race, refund and physical scanner tests. Separately approve public ticket sales.
 
@@ -43,3 +43,15 @@ Regular price and inclusions were deliberately left blank. Test data is confined
 ## Access review
 
 The Supabase advisor notes RLS tables with no direct policies and authenticated SECURITY DEFINER RPCs. This is intentional here: all direct table privileges are revoked, anonymous RPC execution is revoked, and each management RPC independently checks an active owner/manager from staff_profiles. Denial tests cover anonymous, inactive and ordinary staff access. Functions use an empty search_path. These are privileged management endpoints, not public customer endpoints. See https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable for the advisor rationale.
+
+## Dated QR tickets — test stage
+
+Management → Day Pass → Configure & test Day Pass → Test tickets now issues one unique QR per person through the existing entry server at https://entry.bikinibeachpty.com. Each ticket has its visit date, event title and individual ticket reference, with an Open / print ticket link (browser printing supports Save PDF). Labels clearly say TEST / no real admission. No real payment is recorded. Prices and special-date settings remain as configured by management.
+
+The entry system stores native credentials and an atomic issuance batch in its D1 database. Test events are named `TEST · Bikini Day Pass · YYYY-MM-DD`, with isolated occupancy and activity. Test tickets are rejected in real events. Select the matching TEST event in the staff scanner, scan Entry, confirm the wristband, then practice duplicate rejection, verification, exit and re-entry. Admission, confirmation and re-entry are blocked on the wrong Panama date; late exits remain subject to the existing missed-exit review rules. Existing BKT/BKW tickets and staff permissions are preserved.
+
+The issuer validates active owner/manager access on the server via the existing Supabase authorization RPC and Auth service. Native entry management may also issue test batches. It accepts only test requests; public checkout responds `TICKET_SALES_OFF`. Exact-origin CORS allows the existing management app, without sharing entry cookies. A request UUID makes retries idempotent; the management tab retains it during the browser session. Choose New batch only when intentionally creating additional test tickets.
+
+Validation: existing six management/pricing/map/UI suites, the entry app's eight existing regression suites plus the new Day Pass route suite, TypeScript checking, ZXing QR decoding, and browser layout checks of the test workspace and rendered ticket. Physical phone-camera/printed-ticket scans and real payment sandbox tests are still required before launch. The browser layout fixtures were local only and removed before publication.
+
+**Sales remain OFF.** The current flow is for management test tickets. Customer checkout, payment-provider confirmation, email delivery, capacity inventory and refunds are not connected in this stage. No test turns public sales on.

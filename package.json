@@ -4,7 +4,7 @@
   "description": "BIKINI SERVICE management workspace regression checks",
   "main": "index.js",
   "scripts": {
-    "test": "node management-workspace.test.cjs && node management-orders.test.cjs && node venue-map.test.cjs && node day-pass-db.test.cjs && node day-pass-ui.test.cjs"
+    "test": "node management-workspace.test.cjs && node management-orders.test.cjs && node venue-map.test.cjs && node day-pass-db.test.cjs && node day-pass-ui.test.cjs && node day-pass-tickets.test.cjs"
   },
   "keywords": [],
   "author": "",
