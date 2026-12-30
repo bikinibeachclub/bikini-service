@@ -1,6 +1,6 @@
 # VIP Beds, Party Beds and Bikini Experience — testing release
 
-Management → **Beds & packages** configures dated bed offers and packages. All ticket and bed sales stay **OFF**. Prices, guest limits and package contents are intentionally blank until management confirms them; no historical Tickea offer has been guessed.
+Management → **Beds & packages** configures dated bed offers and packages. All ticket and bed sales stay **OFF**. Initial templates start blank. Management has since supplied the $250 Ultimate, $175 Bikini Experience and $95 Party Bed drafts; the customer-shaped TEST flow and individual admission QRs are described in [CUSTOMER_BOOKING.md](CUSTOMER_BOOKING.md).
 
 ## Management workflow
 
@@ -11,7 +11,7 @@ Management → **Beds & packages** configures dated bed offers and packages. All
 5. In **Availability**, set optional capacity overrides and availability for the 13 existing beds. Block or unblock an individual bed on a date. These controls belong to sales testing and do not disable operational service beds.
 6. In **Test reservation**, choose the offer, date, bed and guest count. Check the server quote, then reserve in TEST only. No payment is taken. In **Test bookings**, cancel a reservation to release its bed/date for another test; history is retained.
 
-The six existing VIP beds include Playa. The seven existing Party beds retain their original identities. No bed, menu, staff or service-session record is recreated.
+The six operational VIP beds include Playa. Online package testing uses only Camas 1–5, shared between both VIP packages, with first-come on-site assignment and no specific bed promised. Cama 6 Playa remains operational but is excluded from package inventory. The seven existing Party beds retain their original identities. No bed, menu, staff or service-session record is recreated.
 
 ## Availability and retry behavior
 
@@ -19,7 +19,7 @@ The server checks offer status, bed type, guest/admission limits, weekday/event 
 
 Each test reservation has a stable request UUID. If the connection drops after saving, **Recover pending test** retrieves that same request rather than creating another booking. A cancelled request stays cancelled. Cancelling preserves the saved price/package snapshot and audit history. Pending references are scoped to the management actor; expired or switched sessions cannot save.
 
-Test reservations do not reserve real inventory, open VIP service sessions, charge money or issue admission QR codes. Operational VIP workflows remain unchanged. Live inventory holds, a payment-confirmed booking lifecycle, customer checkout/delivery, refunds and included-admission tickets must be connected and tested before sales can open. The Day Pass preprinted-bracelet workflow is already a separate TEST entry flow; bed packages do not yet create those tickets.
+The original management Test reservation tab does not issue QRs. Use **Customer booking & test admissions** for package reservations with one TEST QR per included guest and coordinated cancellation. Both flows reserve only shared test inventory, open no VIP service sessions and charge nothing. Live inventory holds, payment-confirmed bookings, paid customer delivery and refunds remain pending. Existing operational VIP workflows stay unchanged.
 
 ## Database and access
 
@@ -29,8 +29,8 @@ Prices use integer cents. Version checks prevent silently overwriting another ma
 
 ## Validation
 
-`npm test` passes all eight regression suites, including existing management/menu/map and Day Pass checks. The new database suite executes the actual migration in PGlite and covers role restrictions, blank templates, event rates, guest limits, closures, existing-session checks, quote versions, duplicate protection, idempotency, cancellation and access grants. The UI suite executes the actual app script and covers navigation, unsaved bed edits, cents prices, event rates, escaped text, disabled payments, retry recovery and session cleanup.
+`npm test` includes all ten regression suites, including existing management/menu/map and Day Pass checks. The new database suite executes the actual migration in PGlite and covers role restrictions, blank templates, event rates, guest limits, closures, existing-session checks, quote versions, duplicate protection, idempotency, cancellation and access grants. The UI suite executes the actual app script and covers navigation, unsaved bed edits, cents prices, event rates, escaped text, disabled payments, retry recovery and session cleanup.
 
-A hosted transaction also exercised save-offer → quote → test reserve → retry → cancel, then rolled back all smoke data. The initial four offers remain disabled with no price, all 13 operational beds remain, and no smoke bookings remain. Real card/Yappy payments and physical guest-entry tests are outside this release's completed checks.
+A hosted transaction also exercised save-offer → quote → test reserve → retry → cancel, then rolled back all smoke data. Draft offers remain disabled for ordinary management quotes, all 13 operational beds remain, and smoke data is rolled back. Customer-shaped testing explicitly permits configured draft simulation without enabling sales. Real card/Yappy payments and physical guest-entry tests are outside this release's completed checks.
 
 `bed-sales-ui.js` is the readable source embedded identically into both HTML entry points; the UI test checks that they remain synchronized.
