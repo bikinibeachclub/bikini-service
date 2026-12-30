@@ -17,7 +17,7 @@ REVOKE ALL ON public.bikini_booking_test_requests FROM PUBLIC,anon,authenticated
 CREATE FUNCTION bikini_private.booking_preview(p_offer_id uuid,p_visit_date date,p_quantity integer) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE o public.bikini_bed_offers;d public.bikini_bed_offer_dates;c public.bikini_day_pass_config;dd public.bikini_day_pass_dates;
- price integer;admissions integer;available integer;chosen integer;scheduled boolean;inventory jsonb;
+ price integer;admissions integer;reserved_capacity integer;available integer;chosen integer;scheduled boolean;inventory jsonb;
  today date=(now() AT TIME ZONE 'America/Panama')::date;
 BEGIN
  IF p_visit_date IS NULL OR p_visit_date<today OR p_visit_date>today+730 OR p_quantity IS NULL OR p_quantity<1 OR p_quantity>20 THEN RAISE EXCEPTION 'Invalid visit date or quantity';END IF;
@@ -34,17 +34,20 @@ BEGIN
  IF d.is_closed THEN RAISE EXCEPTION 'This package is closed on this date';END IF;
  price=COALESCE(d.price_cents,o.price_cents);admissions=o.included_admissions;
  IF price IS NULL THEN RAISE EXCEPTION 'Package price has not been configured';END IF;
- IF admissions IS NULL OR admissions<1 OR admissions>20 OR o.max_guests IS NOT NULL AND admissions>o.max_guests THEN RAISE EXCEPTION 'Configure included admissions and guest limits first';END IF;
+ IF admissions IS NULL OR admissions<0 OR admissions>20 OR o.max_guests IS NOT NULL AND admissions>o.max_guests THEN RAISE EXCEPTION 'Configure included admissions and guest limits first';END IF;
+ -- Bed capacity and admission entitlement are separate. Drafts with no capacity
+ -- still reserve a physical bed, and never invent an included entry.
+ reserved_capacity=COALESCE(o.max_guests,GREATEST(1,admissions));
  scheduled=d.visit_date IS NOT NULL OR extract(dow FROM p_visit_date)::integer=ANY(o.weekdays);
  SELECT count(*)::integer,min(i.bed_id) INTO available,chosen FROM public.bikini_bed_inventory i JOIN public.vip_beds b ON b.id=i.bed_id
  WHERE i.kind=o.kind AND i.enabled AND b.active AND (o.kind<>'vip' OR i.bed_id BETWEEN 1 AND 5)
- AND (i.capacity IS NULL OR i.capacity>=admissions)
+ AND (i.capacity IS NULL OR i.capacity>=reserved_capacity)
  AND NOT EXISTS(SELECT 1 FROM public.bikini_bed_blocks x WHERE x.bed_id=i.bed_id AND x.visit_date=p_visit_date AND x.blocked)
  AND NOT EXISTS(SELECT 1 FROM public.bikini_bed_test_bookings r WHERE r.bed_id=i.bed_id AND r.visit_date=p_visit_date AND r.status='reserved')
  AND NOT EXISTS(SELECT 1 FROM public.vip_sessions s WHERE s.bed_id=i.bed_id AND s.active AND NOT s.is_training AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp()) AND (s.service_date=p_visit_date OR s.opened_at<((p_visit_date+1)::timestamp AT TIME ZONE 'America/Panama') AND COALESCE(s.expires_at,'infinity'::timestamptz)>(p_visit_date::timestamp AT TIME ZONE 'America/Panama')));
  IF available=0 THEN RAISE EXCEPTION 'No beds available on this date in the test inventory';END IF;
  SELECT jsonb_agg(jsonb_build_array(bed_id,version) ORDER BY bed_id) INTO inventory FROM public.bikini_bed_inventory WHERE kind=o.kind AND (o.kind<>'vip' OR bed_id BETWEEN 1 AND 5);
- RETURN jsonb_build_object('mode','preview','sales_enabled',false,'purchasable',false,'selection',o.id::text,'offer_id',o.id,'kind',o.kind,'visit_date',p_visit_date,'quantity',1,'admissions',admissions,'unit_price_cents',price,'total_cents',price,'title_es',o.name_es,'title_en',o.name_en,'includes_es',o.includes_es,'includes_en',o.includes_en,'terms_es',o.terms_es,'terms_en',o.terms_en,'schedule_configured',scheduled,'offer_enabled',o.enabled,'guest_limit_configured',o.max_guests IS NOT NULL,'available_beds',available,'allocation_bed_id',chosen,'versions',jsonb_build_object('offer',o.version,'date',d.version,'inventory',inventory));
+ RETURN jsonb_build_object('mode','preview','sales_enabled',false,'purchasable',false,'selection',o.id::text,'offer_id',o.id,'kind',o.kind,'visit_date',p_visit_date,'quantity',1,'admissions',admissions,'reserved_capacity',reserved_capacity,'max_guests',o.max_guests,'unit_price_cents',price,'total_cents',price,'title_es',o.name_es,'title_en',o.name_en,'includes_es',o.includes_es,'includes_en',o.includes_en,'terms_es',o.terms_es,'terms_en',o.terms_en,'schedule_configured',scheduled,'offer_enabled',o.enabled,'guest_limit_configured',o.max_guests IS NOT NULL,'available_beds',available,'allocation_bed_id',chosen,'versions',jsonb_build_object('offer',o.version,'date',d.version,'inventory',inventory));
 END;$$;
 REVOKE ALL ON FUNCTION bikini_private.booking_preview(uuid,date,integer) FROM PUBLIC,anon,authenticated;
 
@@ -61,7 +64,7 @@ BEGIN
  IF p_visit_date IS NULL OR p_visit_date<today OR p_visit_date>today+730 THEN RAISE EXCEPTION 'Invalid visit date';END IF;
  RETURN jsonb_build_object('today',today,'visit_date',p_visit_date,'mode','testing','sales_enabled',false,'payments_connected',false,'day_pass',
  (SELECT jsonb_build_object('selection','day_pass','title_es','Bikini Day Pass','title_en','Bikini Day Pass','price_cents',COALESCE(d.price_cents,c.regular_price_cents),'closed',COALESCE(d.is_closed,false),'includes_es',COALESCE(NULLIF(d.includes_es,''),c.includes_es),'includes_en',COALESCE(NULLIF(d.includes_en,''),c.includes_en)) FROM public.bikini_day_pass_config c LEFT JOIN public.bikini_day_pass_dates d ON d.visit_date=p_visit_date),
- 'packages',COALESCE((SELECT jsonb_agg(jsonb_build_object('selection',o.id,'kind',o.kind,'title_es',o.name_es,'title_en',o.name_en,'price_cents',COALESCE(d.price_cents,o.price_cents),'admissions',o.included_admissions,'includes_es',o.includes_es,'includes_en',o.includes_en,'terms_es',o.terms_es,'terms_en',o.terms_en,'closed',COALESCE(d.is_closed,false),'offer_enabled',o.enabled) ORDER BY o.kind,o.price_cents DESC) FROM public.bikini_bed_offers o LEFT JOIN public.bikini_bed_offer_dates d ON d.offer_id=o.id AND d.visit_date=p_visit_date WHERE o.is_package OR o.price_cents IS NOT NULL),'[]'::jsonb));
+ 'packages',COALESCE((SELECT jsonb_agg(jsonb_build_object('selection',o.id,'kind',o.kind,'title_es',o.name_es,'title_en',o.name_en,'price_cents',COALESCE(d.price_cents,o.price_cents),'admissions',o.included_admissions,'max_guests',o.max_guests,'includes_es',o.includes_es,'includes_en',o.includes_en,'terms_es',o.terms_es,'terms_en',o.terms_en,'closed',COALESCE(d.is_closed,false),'offer_enabled',o.enabled) ORDER BY o.kind,o.price_cents DESC) FROM public.bikini_bed_offers o LEFT JOIN public.bikini_bed_offer_dates d ON d.offer_id=o.id AND d.visit_date=p_visit_date WHERE o.is_package OR o.price_cents IS NOT NULL),'[]'::jsonb));
 END;$$;
 REVOKE ALL ON FUNCTION public.bikini_booking_catalog(date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.bikini_booking_catalog(date) TO anon,authenticated;
@@ -99,7 +102,7 @@ BEGIN
  q=q||jsonb_build_object('source','customer_booking','request_id',p_request_id,'charged_cents',0);
  IF p_offer_id IS NOT NULL THEN
   INSERT INTO public.bikini_bed_test_bookings(request_id,actor,bed_id,offer_id,visit_date,guests,snapshot)
-  VALUES(p_request_id,actor_id,(q->>'allocation_bed_id')::integer,p_offer_id,p_visit_date,(q->>'admissions')::integer,q||jsonb_build_object('bed_name',CASE WHEN k='vip' THEN 'VIP · Camas 1–5' ELSE 'Party Bed' END,'name_es',q->>'title_es','name_en',q->>'title_en')) RETURNING * INTO b;
+  VALUES(p_request_id,actor_id,(q->>'allocation_bed_id')::integer,p_offer_id,p_visit_date,(q->>'reserved_capacity')::integer,q||jsonb_build_object('bed_name',CASE WHEN k='vip' THEN 'VIP · Camas 1–5' ELSE 'Party Bed' END,'name_es',q->>'title_es','name_en',q->>'title_en')) RETURNING * INTO b;
  END IF;
  INSERT INTO public.bikini_booking_test_requests(request_id,actor,offer_id,bed_booking_id,visit_date,quantity,snapshot) VALUES(p_request_id,actor_id,p_offer_id,b.id,p_visit_date,p_quantity,q) RETURNING * INTO r;
  INSERT INTO public.activity_logs(staff_id,action,entity_type,entity_id,details) VALUES(actor_id,'customer_booking_test_reserved','booking_test',r.request_id::text,jsonb_build_object('is_test',true,'visit_date',p_visit_date));
@@ -137,3 +140,34 @@ BEGIN
  INSERT INTO public.activity_logs(staff_id,action,entity_type,entity_id,details) VALUES(v_actor,'bed_test_cancelled','bed_test_booking',r.id::text,'{"is_test":true}'::jsonb);
  RETURN to_jsonb(r)-ARRAY['actor','request_id','cancelled_by'];
 END;$$;
+
+-- Event prices/inclusions can be configured independently of regular defaults.
+-- This read-only endpoint exposes stock/terms, never allocation IDs or writes.
+CREATE OR REPLACE FUNCTION public.bikini_booking_bed_availability(p_offer_id uuid,p_visit_date date) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE o public.bikini_bed_offers;d public.bikini_bed_offer_dates;
+ price integer;admissions integer;reserved_capacity integer;available integer;chosen integer;scheduled boolean;inventory jsonb;
+ today date=(now() AT TIME ZONE 'America/Panama')::date;
+BEGIN
+ IF p_visit_date IS NULL OR p_visit_date<today OR p_visit_date>today+730 THEN RAISE EXCEPTION 'Invalid visit date or quantity';END IF;
+ IF p_offer_id IS NULL THEN RAISE EXCEPTION 'Choose a bed package';END IF;
+ SELECT * INTO o FROM public.bikini_bed_offers WHERE id=p_offer_id;IF NOT FOUND THEN RAISE EXCEPTION 'Package not found';END IF;
+ SELECT * INTO d FROM public.bikini_bed_offer_dates WHERE offer_id=p_offer_id AND visit_date=p_visit_date;
+ IF d.is_closed THEN RAISE EXCEPTION 'This package is closed on this date';END IF;
+ price=COALESCE(d.price_cents,o.price_cents);admissions=o.included_admissions;
+ -- Bed capacity and admission entitlement are separate. Drafts with no capacity
+ -- still reserve a physical bed, and never invent an included entry.
+ reserved_capacity=COALESCE(o.max_guests,GREATEST(1,admissions));
+ scheduled=d.visit_date IS NOT NULL OR extract(dow FROM p_visit_date)::integer=ANY(o.weekdays);
+ SELECT count(*)::integer,min(i.bed_id) INTO available,chosen FROM public.bikini_bed_inventory i JOIN public.vip_beds b ON b.id=i.bed_id
+ WHERE i.kind=o.kind AND i.enabled AND b.active AND (o.kind<>'vip' OR i.bed_id BETWEEN 1 AND 5)
+ AND (i.capacity IS NULL OR i.capacity>=reserved_capacity)
+ AND NOT EXISTS(SELECT 1 FROM public.bikini_bed_blocks x WHERE x.bed_id=i.bed_id AND x.visit_date=p_visit_date AND x.blocked)
+ AND NOT EXISTS(SELECT 1 FROM public.bikini_bed_test_bookings r WHERE r.bed_id=i.bed_id AND r.visit_date=p_visit_date AND r.status='reserved')
+ AND NOT EXISTS(SELECT 1 FROM public.vip_sessions s WHERE s.bed_id=i.bed_id AND s.active AND NOT s.is_training AND (s.expires_at IS NULL OR s.expires_at>clock_timestamp()) AND (s.service_date=p_visit_date OR s.opened_at<((p_visit_date+1)::timestamp AT TIME ZONE 'America/Panama') AND COALESCE(s.expires_at,'infinity'::timestamptz)>(p_visit_date::timestamp AT TIME ZONE 'America/Panama')));
+ IF available=0 THEN RAISE EXCEPTION 'No beds available on this date in the test inventory';END IF;
+ SELECT jsonb_agg(jsonb_build_array(bed_id,version) ORDER BY bed_id) INTO inventory FROM public.bikini_bed_inventory WHERE kind=o.kind AND (o.kind<>'vip' OR bed_id BETWEEN 1 AND 5);
+ RETURN jsonb_build_object('mode','preview','sales_enabled',false,'purchasable',false,'selection',o.id::text,'offer_id',o.id,'kind',o.kind,'visit_date',p_visit_date,'quantity',1,'admissions',admissions,'reserved_capacity',reserved_capacity,'max_guests',o.max_guests,'unit_price_cents',price,'total_cents',price,'title_es',o.name_es,'title_en',o.name_en,'includes_es',o.includes_es,'includes_en',o.includes_en,'terms_es',o.terms_es,'terms_en',o.terms_en,'schedule_configured',scheduled,'offer_enabled',o.enabled,'guest_limit_configured',o.max_guests IS NOT NULL,'available_beds',available,'versions',jsonb_build_object('offer',o.version,'date',d.version,'inventory',inventory));
+END;$$;
+REVOKE ALL ON FUNCTION public.bikini_booking_bed_availability(uuid,date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.bikini_booking_bed_availability(uuid,date) TO anon,authenticated;
